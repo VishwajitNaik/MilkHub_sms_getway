@@ -177,7 +177,8 @@
                     android:layout_height="300dp"
                     android:textSize="11sp"
                     android:typeface="monospace"
-                    android:background="#f0f0f0"
+                    android:background="#FFFFFF"
+                    android:textColor="#000000"
                     android:padding="8dp"
                     android:scrollbars="vertical" />
 
