@@ -28,8 +28,27 @@ interface ApiService {
         @Body request: UpdateStatusRequest
     ): Response<Any>
 
+    @POST("api/gateway/update-fcm-token")
+    @Headers("Content-Type: application/json")
+    suspend fun updateFcmToken(
+        @Header("Authorization") authorization: String,
+        @Body request: Map<String, String>
+    ): Response<Any>
+
+    @POST("api/gateway/heartbeat")
+    @Headers("Content-Type: application/json")
+    suspend fun sendHeartbeat(
+        @Header("Authorization") authorization: String,
+        @Body request: Map<String, String>
+    ): Response<Any>
+
+    @POST("api/gateway/test-fcm")
+    suspend fun testFcm(
+        @Header("Authorization") authorization: String
+    ): Response<Any>
+
     companion object {
-        private const val BASE_URL = "https://milkhub.vercel.app/"
+        private const val BASE_URL = "https://milkhub.in/"
 
         fun create(): ApiService {
             val logging = HttpLoggingInterceptor().apply {

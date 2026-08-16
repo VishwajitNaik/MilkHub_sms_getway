@@ -7,8 +7,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Telephony
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import com.google.firebase.messaging.FirebaseMessaging
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -63,6 +65,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        Log.d("FCM", "MAIN ACTIVITY STARTED")
+
         setContentView(R.layout.activity_main)
 
         apiService = ApiService.create()
@@ -71,15 +76,44 @@ class MainActivity : AppCompatActivity() {
         initViews()
         checkPermissions()
 
+        Log.d(
+            "FCM",
+            "LOGIN STATUS = ${preferenceManager.isLoggedIn()}"
+        )
+
         if (preferenceManager.isLoggedIn()) {
+            Log.d("FCM", "USER IS LOGGED IN - CALLING FCM")
+
             showDashboard()
             startSmsGatewayService()
             checkDefaultSmsApp()
+            checkBatteryOptimization()
+            getAndUploadFcmToken()
         }
 
         loginButton.setOnClickListener { performLogin() }
         startStopButton.setOnClickListener { toggleGateway() }
         logoutButton.setOnClickListener { performLogout() }
+    }
+
+    private fun checkBatteryOptimization() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val intent = Intent()
+            val packageName = packageName
+            val pm = getSystemService(android.os.PowerManager::class.java)
+            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                AlertDialog.Builder(this)
+                    .setTitle("Battery Optimization")
+                    .setMessage("For the Gateway to run reliably on Android 15, please set Battery usage to 'Unrestricted' in the next screen.")
+                    .setPositiveButton("Settings") { _, _ ->
+                        val intent = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                        intent.data = android.net.Uri.parse("package:$packageName")
+                        startActivity(intent)
+                    }
+                    .setNegativeButton("Later", null)
+                    .show()
+            }
+        }
     }
 
     private fun checkDefaultSmsApp() {
@@ -168,11 +202,17 @@ class MainActivity : AppCompatActivity() {
                     val loginResponse = response.body()
                     if (loginResponse != null && loginResponse.success && loginResponse.data != null) {
                         val data = loginResponse.data
+                        Log.d("GATEWAY_AUTH", "LOGIN SUCCESS - TOKEN RECEIVED")
                         preferenceManager.saveAuthToken(data.token)
+                        Log.d(
+                            "GATEWAY_AUTH",
+                            "TOKEN: ${data.token}"
+                        )
                         preferenceManager.saveOwnerInfo(data.owner)
                         Toast.makeText(this@MainActivity, "Welcome ${data.owner.name}!", Toast.LENGTH_LONG).show()
                         showDashboard()
                         startSmsGatewayService()
+                        getAndUploadFcmToken()
                     } else {
                         val errorMsg = loginResponse?.message ?: "Unknown error"
                         Toast.makeText(this@MainActivity, "Login failed: $errorMsg", Toast.LENGTH_LONG).show()
@@ -227,6 +267,70 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun getAndUploadFcmToken() {
+        Log.d("FCM", "1. getAndUploadFcmToken() STARTED")
+
+        FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+            Log.d("FCM", "2. Firebase token request completed")
+
+            if (!task.isSuccessful) {
+                Log.e(
+                    "FCM",
+                    "3. FAILED TO GET FCM TOKEN",
+                    task.exception
+                )
+                return@addOnCompleteListener
+            }
+
+            val token = task.result
+
+            Log.d(
+                "FCM",
+                "3. FCM TOKEN RECEIVED: ${token.take(20)}..."
+            )
+
+            preferenceManager.saveFcmToken(token)
+
+            uploadFcmToken(token)
+        }
+    }
+
+    private fun uploadFcmToken(token: String) {
+        Log.d("FCM", "4. uploadFcmToken() STARTED")
+
+        val authToken = preferenceManager.getAuthToken()
+
+        if (authToken == null) {
+            Log.e("FCM", "5. AUTH TOKEN IS NULL")
+            return
+        }
+
+        Log.d("FCM", "5. AUTH TOKEN FOUND")
+
+        lifecycleScope.launch {
+            try {
+                Log.d("FCM", "6. Uploading token to API...")
+
+                val response = apiService.updateFcmToken(
+                    "Bearer $authToken",
+                    mapOf(
+                        "fcm_token" to token
+                    )
+                )
+
+                Log.d("FCM", "7. API RESPONSE CODE = ${response.code()}")
+
+                if (response.isSuccessful) {
+                    Log.d("FCM", "8. FCM TOKEN SAVED SUCCESSFULLY")
+                } else {
+                    Log.e("FCM", "8. FCM TOKEN FAILED")
+                }
+            } catch (e: Exception) {
+                Log.e("FCM", "9. API ERROR", e)
+            }
+        }
+    }
+
     private fun performLogout() {
         AlertDialog.Builder(this)
             .setTitle("Logout")
@@ -235,6 +339,19 @@ class MainActivity : AppCompatActivity() {
                 if (isServiceRunning) {
                     stopSmsGatewayService()
                 }
+                
+                // Clear FCM token on server before local clear
+                val authToken = preferenceManager.getAuthToken()
+                if (authToken != null) {
+                    lifecycleScope.launch {
+                        try {
+                            apiService.updateFcmToken("Bearer $authToken", mapOf("fcm_token" to ""))
+                        } catch (e: Exception) {
+                            Log.e("Logout", "Failed to clear FCM token on server", e)
+                        }
+                    }
+                }
+
                 preferenceManager.clear()
                 recreate()
             }

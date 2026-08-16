@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "345882037964",
+    "project_id": "milkhub-sms-gateway",
+    "storage_bucket": "milkhub-sms-gateway.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:345882037964:android:c9e00f09a6c6fa555afc69",
+        "android_client_info": {
+          "package_name": "com.milkhub.smsgateway"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB64vczFkatCx3efmFnWXZ65ikdbtTiKFA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
